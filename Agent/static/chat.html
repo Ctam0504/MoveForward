@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Timetable Assistant — Chatbot Tester</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --user: #1d4ed8;
+      --bot: #1e293b;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      height: 100vh;
+    }
+    aside {
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    h1 { font-size: 16px; margin: 0; color: var(--accent); }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    input, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    textarea { min-height: 180px; font-family: ui-monospace, monospace; font-size: 12px; }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    #messages {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      max-width: 78%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      line-height: 1.5;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+    .msg.user { align-self: flex-end; background: var(--user); }
+    .msg.bot { align-self: flex-start; background: var(--bot); border: 1px solid var(--border); }
+    .card {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 8px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 11px;
+      margin-right: 6px;
+    }
+    .CREATE { background: #14532d; color: #86efac; }
+    .UPDATE { background: #78350f; color: #fde68a; }
+    .DELETE { background: #7f1d1d; color: #fca5a5; }
+    .actions-row { display: flex; gap: 8px; margin-top: 8px; }
+    .btn-sm {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn-sm.selected-ok { border-color: var(--ok); color: var(--ok); }
+    .btn-sm.selected-no { border-color: var(--danger); color: var(--danger); }
+    details { margin-top: 8px; color: var(--muted); font-size: 12px; }
+    form {
+      display: flex;
+      gap: 10px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+    form input { flex: 1; }
+    button[type="submit"] {
+      padding: 0 18px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Timetable Agent Tester</h1>
+    <div>
+      <label for="dateInput">Ngày ngữ cảnh (YYYY-MM-DD)</label>
+      <input id="dateInput" type="date" />
+    </div>
+    <div>
+      <label for="locationInput">Khu vực (tùy chọn)</label>
+      <input id="locationInput" type="text" placeholder="Ví dụ: Hà Nội, Đà Nẵng, Quận 1 TP.HCM" />
+    </div>
+    <div>
+      <label for="eventsInput">Lịch mẫu (timetable_context JSON, tùy chọn)</label>
+      <textarea id="eventsInput"></textarea>
+    </div>
+    <button class="btn-sm" id="clearBtn" type="button">Xóa hội thoại</button>
+  </aside>
+
+  <main>
+    <div id="messages"></div>
+    <form id="chatForm">
+      <input id="msgInput" type="text" placeholder="Nhập tin nhắn (vd: Chiều mai có mưa không? Đổi lịch chạy bộ giúp mình)..." required />
+      <button id="sendBtn" type="submit">Gửi</button>
+    </form>
+  </main>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const dateInput = document.getElementById("dateInput");
+    const locationInput = document.getElementById("locationInput");
+    const eventsInput = document.getElementById("eventsInput");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const chatForm = document.getElementById("chatForm");
+
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    dateInput.value = tomorrow;
+    eventsInput.value = JSON.stringify([
+      {
+        id: "evt_1",
+        title: "Chạy bộ",
+        start_time: `${tomorrow}T17:00:00`,
+        end_time: `${tomorrow}T18:00:00`,
+        location: "Công viên Thống Nhất, Hà Nội",
+        is_outdoor: true
+      }
+    ], null, 2);
+
+    const history = [];
+
+    function appendMessage(role, text, extraEl = null) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      if (extraEl) div.appendChild(extraEl);
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function renderExtras(data) {
+      const wrap = document.createElement("div");
+      if (data.proposed_actions && data.proposed_actions.length) {
+        data.proposed_actions.forEach((act) => {
+          const card = document.createElement("div");
+          card.className = "card";
+          const ev = act.after || act.before || {};
+          card.innerHTML = `
+            <div><span class="badge ${act.action_type}">${act.action_type}</span><strong>${act.action_id}</strong> ${act.target_event_id ? `(target: ${act.target_event_id})` : ""}</div>
+            <div style="margin-top:4px">${ev.title || ""} | ${ev.start_time || ""} → ${ev.end_time || ""}</div>
+            <div>Địa điểm: ${ev.location || "(trống)"} | Ngoài trời: ${ev.is_outdoor ? "Có" : "Không"}</div>
+          `;
+          const row = document.createElement("div");
+          row.className = "actions-row";
+          const okBtn = document.createElement("button");
+          okBtn.type = "button";
+          okBtn.className = "btn-sm";
+          okBtn.textContent = "Xác nhận";
+          const noBtn = document.createElement("button");
+          noBtn.type = "button";
+          noBtn.className = "btn-sm";
+          noBtn.textContent = "Không xác nhận";
+          okBtn.onclick = () => { okBtn.classList.add("selected-ok"); noBtn.classList.remove("selected-no"); };
+          noBtn.onclick = () => { noBtn.classList.add("selected-no"); okBtn.classList.remove("selected-ok"); };
+          row.append(okBtn, noBtn);
+          card.appendChild(row);
+          wrap.appendChild(card);
+        });
+      }
+      if (data.tool_traces && data.tool_traces.length) {
+        const det = document.createElement("details");
+        const sum = document.createElement("summary");
+        sum.textContent = `Tool traces (${data.tool_traces.length})`;
+        const pre = document.createElement("pre");
+        pre.textContent = JSON.stringify(data.tool_traces, null, 2);
+        det.append(sum, pre);
+        wrap.appendChild(det);
+      }
+      return wrap.childNodes.length ? wrap : null;
+    }
+
+    document.getElementById("clearBtn").onclick = () => {
+      history.length = 0;
+      messagesEl.innerHTML = "";
+    };
+
+    chatForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const text = msgInput.value.trim();
+      if (!text) return;
+
+      let timetableContext = null;
+      if (eventsInput.value.trim()) {
+        try {
+          timetableContext = JSON.parse(eventsInput.value);
+        } catch {
+          alert("JSON lịch mẫu không hợp lệ.");
+          return;
+        }
+      }
+
+      appendMessage("user", text);
+      msgInput.value = "";
+      sendBtn.disabled = true;
+
+      try {
+        const resp = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            date: dateInput.value || null,
+            location_hint: locationInput.value.trim() || null,
+            history,
+            timetable_context: timetableContext
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          appendMessage("bot", `Lỗi (${resp.status}): ${data.detail || JSON.stringify(data)}`);
+        } else {
+          history.push({ role: "user", content: text });
+          history.push({ role: "assistant", content: data.reply });
+          appendMessage("bot", data.reply, renderExtras(data));
+        }
+      } catch (err) {
+        appendMessage("bot", `Lỗi kết nối: ${err}`);
+      } finally {
+        sendBtn.disabled = false;
+        msgInput.focus();
+      }
+    };
+  </script>
+</body>
+</html>
