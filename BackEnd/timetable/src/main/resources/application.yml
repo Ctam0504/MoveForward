@@ -1,0 +1,28 @@
+server:
+  port: ${SERVER_PORT:####}
+
+spring:
+  application:
+    name: smart-timetable-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/db_name}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-this-super-secret-key-at-least-32-bytes-long-for-hs256}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  agent:
+    base-url: ${AGENT_BASE_URL:http://localhost:####}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
