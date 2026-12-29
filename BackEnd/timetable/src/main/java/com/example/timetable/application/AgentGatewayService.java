@@ -9,6 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,7 +30,8 @@ public class AgentGatewayService {
 
     public AgentDtos.AgentChatResponse chatWithAgent(UUID userId, AgentDtos.AgentChatRequest request) {
         LocalDate targetDate = request.date() != null ? request.date() : LocalDate.now();
-        List<EventDtos.EventResponse> events = eventService.listEvents(userId, targetDate);
+        // Forward all user events so the Agent's get_timetable(date=...) can inspect any date the user asks about.
+        List<EventDtos.EventResponse> events = eventService.listEvents(userId, null);
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("message", request.message());
@@ -108,10 +111,26 @@ public class AgentGatewayService {
     private EventDtos.EventRequest toEventRequest(AgentDtos.AgentEventSnapshot snap) {
         return new EventDtos.EventRequest(
                 snap.title(),
-                snap.startTime(),
-                snap.endTime(),
+                parseFlexibleDateTime(snap.startTime(), "start_time"),
+                parseFlexibleDateTime(snap.endTime(), "end_time"),
                 snap.location(),
                 snap.isOutdoor()
         );
+    }
+
+    private LocalDateTime parseFlexibleDateTime(String raw, String fieldName) {
+        if (raw == null || raw.isBlank()) {
+            throw new BadRequestException("Thiếu trường thời gian: " + fieldName);
+        }
+        String normalized = raw.trim().replace(" ", "T");
+        try {
+            return OffsetDateTime.parse(normalized).toLocalDateTime();
+        } catch (Exception ignored) {
+        }
+        try {
+            return LocalDateTime.parse(normalized);
+        } catch (Exception ex) {
+            throw new BadRequestException(fieldName + " không đúng định dạng ISO-8601: " + raw);
+        }
     }
 }

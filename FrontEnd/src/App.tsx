@@ -7,7 +7,13 @@ import { TimetablePanel } from "./components/TimetablePanel";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import type { EventItem, ReminderItem } from "./types/api";
 
-function getTodayIso(): string {
+const SELECTED_DATE_KEY = "timetable_selected_date";
+
+function getInitialDate(): string {
+  const saved = localStorage.getItem(SELECTED_DATE_KEY);
+  if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) {
+    return saved;
+  }
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
     .toISOString()
@@ -16,21 +22,33 @@ function getTodayIso(): string {
 
 function Dashboard() {
   const { user, loading: authLoading, logout } = useAuth();
-  const [date, setDate] = useState<string>(getTodayIso);
+  const [date, setDate] = useState<string>(getInitialDate);
+
+  const handleDateChange = useCallback((nextDate: string) => {
+    localStorage.setItem(SELECTED_DATE_KEY, nextDate);
+    setDate(nextDate);
+  }, []);
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [allEvents, setAllEvents] = useState<EventItem[]>([]);
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
     if (!user) return;
     setLoadingData(true);
+    setLoadError(null);
     try {
-      const [evList, remList] = await Promise.all([
+      const [evDay, evAll, remList] = await Promise.all([
         eventsApi.listByDate(date),
-        remindersApi.list(),
+        eventsApi.listByDate(),
+        remindersApi.list().catch(() => [] as ReminderItem[]),
       ]);
-      setEvents(evList);
+      setEvents(evDay);
+      setAllEvents(evAll);
       setReminders(remList);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Không thể tải dữ liệu lịch.");
     } finally {
       setLoadingData(false);
     }
@@ -63,10 +81,12 @@ function Dashboard() {
       </header>
 
       <main className="workspace-main">
+        {loadError && <div className="alert error" style={{ marginBottom: 12 }}>{loadError}</div>}
         <TimetablePanel
           date={date}
-          onDateChange={setDate}
+          onDateChange={handleDateChange}
           events={events}
+          allEvents={allEvents}
           reminders={reminders}
           loading={loadingData}
           onRefresh={refreshData}

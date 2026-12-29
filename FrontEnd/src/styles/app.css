@@ -120,6 +120,17 @@ label {
   background: #fef2f2;
 }
 
+.btn.danger-solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.confirm-modal {
+  max-width: 380px;
+}
+
 .btn.sm {
   padding: 5px 10px;
   font-size: 12px;
@@ -306,9 +317,25 @@ label {
   background: transparent;
   color: var(--text);
   border-radius: 8px;
-  height: 34px;
+  height: 36px;
   font-size: 13px;
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.day-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.day-cell.selected .day-dot {
+  background: #ffffff;
 }
 
 .day-cell:hover {
@@ -341,6 +368,33 @@ label {
   font-weight: 700;
   font-size: 15px;
   margin-top: 2px;
+}
+
+.all-events-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.mini-event-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.mini-event-link:hover {
+  border-color: var(--accent);
+  background: #eff6ff;
 }
 
 /* Day Planner Timeline */

@@ -30,8 +30,8 @@ public final class AgentDtos {
     public record AgentEventSnapshot(
             String id,
             String title,
-            @JsonProperty("start_time") LocalDateTime startTime,
-            @JsonProperty("end_time") LocalDateTime endTime,
+            @JsonProperty("start_time") String startTime,
+            @JsonProperty("end_time") String endTime,
             String location,
             @JsonProperty("is_outdoor") boolean isOutdoor
     ) {}

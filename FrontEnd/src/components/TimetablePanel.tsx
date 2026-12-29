@@ -1,19 +1,21 @@
 import { useMemo, useState } from "react";
 import { eventsApi, remindersApi, sharesApi } from "../api/endpoints";
 import type { EventItem, EventPayload, ReminderItem } from "../types/api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { EventModal } from "./EventModal";
 
 interface TimetablePanelProps {
   date: string;
   onDateChange: (nextDate: string) => void;
   events: EventItem[];
+  allEvents: EventItem[];
   reminders: ReminderItem[];
   loading: boolean;
   onRefresh: () => Promise<void>;
 }
 
 const WEEKDAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
-const HOURS = Array.from({ length: 17 }, (_, i) => i + 6); // 06:00 -> 22:00
+const HOURS = Array.from({ length: 24 }, (_, i) => i); // 00:00 -> 23:00
 
 function shiftDate(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
@@ -21,6 +23,16 @@ function shiftDate(isoDate: string, deltaDays: number): string {
   const mm = String(dt.getMonth() + 1).padStart(2, "0");
   const dd = String(dt.getDate()).padStart(2, "0");
   return `${dt.getFullYear()}-${mm}-${dd}`;
+}
+
+function shiftMonth(isoDate: string, deltaMonths: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const target = new Date(y, m - 1 + deltaMonths, 1);
+  const maxDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  const clampedDay = Math.min(d, maxDay);
+  const mm = String(target.getMonth() + 1).padStart(2, "0");
+  const dd = String(clampedDay).padStart(2, "0");
+  return `${target.getFullYear()}-${mm}-${dd}`;
 }
 
 function getMonthGrid(isoDate: string): Array<{ iso: string; day: number; inMonth: boolean }> {
@@ -54,22 +66,33 @@ export function TimetablePanel({
   date,
   onDateChange,
   events,
+  allEvents,
   reminders,
   loading,
   onRefresh,
 }: TimetablePanelProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
+  const [deletingEvent, setDeletingEvent] = useState<EventItem | null>(null);
+  const [deletingLoading, setDeletingLoading] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const monthCells = useMemo(() => getMonthGrid(date), [date]);
 
+  const eventDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const ev of allEvents) {
+      if (ev.start_time) set.add(ev.start_time.slice(0, 10));
+    }
+    return set;
+  }, [allEvents]);
+
   const eventsByHour = useMemo(() => {
     const map = new Map<number, EventItem[]>();
     for (const ev of events) {
       const h = Number(ev.start_time.slice(11, 13));
-      const bucket = Math.max(6, Math.min(22, Number.isNaN(h) ? 6 : h));
+      const bucket = Math.max(0, Math.min(23, Number.isNaN(h) ? 0 : h));
       const list = map.get(bucket) ?? [];
       list.push(ev);
       map.set(bucket, list);
@@ -83,13 +106,24 @@ export function TimetablePanel({
     } else {
       await eventsApi.create(payload);
     }
-    await onRefresh();
+    const savedDate = payload.start_time.slice(0, 10);
+    if (savedDate && savedDate !== date) {
+      onDateChange(savedDate);
+    } else {
+      await onRefresh();
+    }
   };
 
-  const handleDelete = async (eventId: string) => {
-    if (!window.confirm("Bạn có chắc muốn xóa sự kiện này?")) return;
-    await eventsApi.remove(eventId);
-    await onRefresh();
+  const handleConfirmDelete = async () => {
+    if (!deletingEvent) return;
+    setDeletingLoading(true);
+    try {
+      await eventsApi.remove(deletingEvent.id);
+      setDeletingEvent(null);
+      await onRefresh();
+    } finally {
+      setDeletingLoading(false);
+    }
   };
 
   const handleQuickReminder = async (ev: EventItem) => {
@@ -124,7 +158,7 @@ export function TimetablePanel({
             <button
               type="button"
               className="btn sm"
-              onClick={() => onDateChange(shiftDate(date, -30))}
+              onClick={() => onDateChange(shiftMonth(date, -1))}
               title="Tháng trước"
             >
               ‹
@@ -132,7 +166,7 @@ export function TimetablePanel({
             <button
               type="button"
               className="btn sm"
-              onClick={() => onDateChange(shiftDate(date, 30))}
+              onClick={() => onDateChange(shiftMonth(date, 1))}
               title="Tháng sau"
             >
               ›
@@ -152,6 +186,7 @@ export function TimetablePanel({
             {monthCells.map((cell) => {
               const isSelected = cell.iso === date;
               const isToday = cell.iso === todayIso;
+              const hasEvents = eventDates.has(cell.iso);
               return (
                 <button
                   key={cell.iso}
@@ -166,7 +201,8 @@ export function TimetablePanel({
                     .filter(Boolean)
                     .join(" ")}
                 >
-                  {cell.day}
+                  <span>{cell.day}</span>
+                  {hasEvents && <span className="day-dot" />}
                 </button>
               );
             })}
@@ -179,6 +215,26 @@ export function TimetablePanel({
           <div className="small muted" style={{ marginTop: 4 }}>
             {events.length} sự kiện trong ngày
           </div>
+          {allEvents.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div className="small muted" style={{ marginBottom: 4 }}>
+                Tất cả lịch đã lưu ({allEvents.length})
+              </div>
+              <div className="all-events-mini">
+                {allEvents.slice(0, 8).map((ev) => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    className="mini-event-link"
+                    onClick={() => onDateChange(ev.start_time.slice(0, 10))}
+                  >
+                    <span>{ev.start_time.slice(0, 10)}</span>
+                    <strong>{ev.title}</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -294,7 +350,7 @@ export function TimetablePanel({
                               <button
                                 type="button"
                                 className="btn sm danger"
-                                onClick={() => handleDelete(ev.id)}
+                                onClick={() => setDeletingEvent(ev)}
                               >
                                 Xóa
                               </button>
@@ -317,6 +373,17 @@ export function TimetablePanel({
           initialEvent={editingEvent}
           onClose={() => setModalOpen(false)}
           onSave={handleSave}
+        />
+      )}
+
+      {deletingEvent && (
+        <ConfirmDialog
+          title="Xác nhận xóa sự kiện"
+          message={`Bạn có chắc muốn xóa "${deletingEvent.title}" (${formatTimeRange(deletingEvent.start_time, deletingEvent.end_time)})?`}
+          confirmLabel="Xóa sự kiện"
+          loading={deletingLoading}
+          onCancel={() => setDeletingEvent(null)}
+          onConfirm={handleConfirmDelete}
         />
       )}
     </section>
