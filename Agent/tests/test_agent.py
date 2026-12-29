@@ -175,10 +175,93 @@ def test_chat_loop_with_mocked_ollama() -> None:
     assert len(body["tool_traces"]) == 3
 
 
+def test_hallucinated_json_triggers_real_tool_call() -> None:
+    client = TestClient(app)
+
+    fake_step1 = {
+        "message": {
+            "role": "assistant",
+            "content": 'Đang tra cứu lịch...\n```json\n{"events": [{"title": "Fake"}]}\n```',
+        }
+    }
+    real_step2 = {
+        "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"function": {"name": "get_timetable", "arguments": {"date": "2026-12-29"}}}
+            ],
+        }
+    }
+    final_step3 = {
+        "message": {
+            "role": "assistant",
+            "content": "Hôm nay lúc 17:30 bạn chưa có lịch hẹn nào.",
+        }
+    }
+
+    with patch(
+        "src.agent_loop._call_ollama_chat",
+        new=AsyncMock(side_effect=[fake_step1, real_step2, final_step3]),
+    ):
+        resp = client.post(
+            "/chat",
+            json={
+                "message": "Vào 17h30 hôm nay tôi có lịch hẹn gì?",
+                "date": "2026-12-29",
+                "timetable_context": [],
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["tool_traces"]) == 1
+    assert body["tool_traces"][0]["tool_name"] == "get_timetable"
+    assert "chưa có lịch hẹn" in body["reply"]
+
+
+def test_guardrail_recovers_with_real_tool_if_model_never_calls_tool() -> None:
+    client = TestClient(app)
+
+    plain_fake = {
+        "message": {
+            "role": "assistant",
+            "content": "Lúc 17:30 hôm nay bạn có lịch hẹn với bạn bè tại nhà hàng.",
+        }
+    }
+    grounded_final = {
+        "message": {
+            "role": "assistant",
+            "content": "Vào 17:30 hôm nay bạn chưa có lịch hẹn nào.",
+        }
+    }
+
+    with patch(
+        "src.agent_loop._call_ollama_chat",
+        new=AsyncMock(side_effect=[plain_fake, plain_fake, plain_fake, grounded_final]),
+    ):
+        resp = client.post(
+            "/chat",
+            json={
+                "message": "Vào 17h30 hôm nay tôi có lịch hẹn gì?",
+                "date": "2026-12-29",
+                "timetable_context": [],
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["tool_traces"]) == 1
+    assert body["tool_traces"][0]["tool_name"] == "get_timetable"
+    assert "chưa có lịch hẹn" in body["reply"]
+
+
 if __name__ == "__main__":
     test_chat_ui_and_health()
     test_weather_requires_location_hint()
     test_get_timetable_from_context_and_propose()
     test_search_places_fallback_without_key()
     test_chat_loop_with_mocked_ollama()
+    test_hallucinated_json_triggers_real_tool_call()
+    test_guardrail_recovers_with_real_tool_if_model_never_calls_tool()
     print("ALL AGENT TESTS PASSED")
