@@ -9,11 +9,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 
 from main import app
+from src.config import get_settings
 from src.schemas import EventItem
 from tools.places import search_places
 from tools.propose import ProposalCollector
 from tools.show import get_timetable
 from tools.weather import get_hourly_weather
+
+AUTH_HEADERS = {"X-Agent-Secret": get_settings().agent_internal_secret}
 
 
 def test_chat_ui_and_health() -> None:
@@ -27,7 +30,11 @@ def test_chat_ui_and_health() -> None:
     assert res_health.json()["model"] == "qwen2.5:7b"
     assert res_health.json()["max_steps"] == 3
 
-    res_tools = client.get("/tools")
+    # External caller without X-Agent-Secret is rejected
+    assert client.get("/tools").status_code == 401
+    assert client.post("/chat", json={"message": "hi"}).status_code == 401
+
+    res_tools = client.get("/tools", headers=AUTH_HEADERS)
     assert res_tools.status_code == 200
     assert set(res_tools.json()["tools"]) == {
         "get_timetable",
@@ -148,6 +155,7 @@ def test_chat_loop_with_mocked_ollama() -> None:
     ):
         resp = client.post(
             "/chat",
+            headers=AUTH_HEADERS,
             json={
                 "message": "Chiều mai có mưa không, đổi lịch chạy bộ sang trong nhà giúp mình",
                 "date": "2026-12-26",
@@ -206,6 +214,7 @@ def test_hallucinated_json_triggers_real_tool_call() -> None:
     ):
         resp = client.post(
             "/chat",
+            headers=AUTH_HEADERS,
             json={
                 "message": "Vào 17h30 hôm nay tôi có lịch hẹn gì?",
                 "date": "2026-12-29",
@@ -242,6 +251,7 @@ def test_guardrail_recovers_with_real_tool_if_model_never_calls_tool() -> None:
     ):
         resp = client.post(
             "/chat",
+            headers=AUTH_HEADERS,
             json={
                 "message": "Vào 17h30 hôm nay tôi có lịch hẹn gì?",
                 "date": "2026-12-29",

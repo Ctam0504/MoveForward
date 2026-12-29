@@ -127,6 +127,10 @@
   <aside>
     <h1>Timetable Agent Tester</h1>
     <div>
+      <label for="secretInput">X-Agent-Secret</label>
+      <input id="secretInput" type="password" value="dev-internal-agent-secret-change-me" />
+    </div>
+    <div>
       <label for="dateInput">Ngày ngữ cảnh (YYYY-MM-DD)</label>
       <input id="dateInput" type="date" />
     </div>
@@ -250,7 +254,10 @@
       try {
         const resp = await fetch("/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Agent-Secret": document.getElementById("secretInput").value.trim()
+          },
           body: JSON.stringify({
             message: text,
             date: dateInput.value || null,

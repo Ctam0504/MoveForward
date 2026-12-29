@@ -370,33 +370,6 @@ label {
   margin-top: 2px;
 }
 
-.all-events-mini {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 150px;
-  overflow-y: auto;
-}
-
-.mini-event-link {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: #ffffff;
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-  text-align: left;
-}
-
-.mini-event-link:hover {
-  border-color: var(--accent);
-  background: #eff6ff;
-}
-
 /* Day Planner Timeline */
 .timeline-scroll {
   max-height: calc(100vh - 180px);

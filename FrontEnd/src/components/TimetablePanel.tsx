@@ -215,26 +215,6 @@ export function TimetablePanel({
           <div className="small muted" style={{ marginTop: 4 }}>
             {events.length} sự kiện trong ngày
           </div>
-          {allEvents.length > 0 && (
-            <div style={{ marginTop: 10 }}>
-              <div className="small muted" style={{ marginBottom: 4 }}>
-                Tất cả lịch đã lưu ({allEvents.length})
-              </div>
-              <div className="all-events-mini">
-                {allEvents.slice(0, 8).map((ev) => (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    className="mini-event-link"
-                    onClick={() => onDateChange(ev.start_time.slice(0, 10))}
-                  >
-                    <span>{ev.start_time.slice(0, 10)}</span>
-                    <strong>{ev.title}</strong>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </aside>
 

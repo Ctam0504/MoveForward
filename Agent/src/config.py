@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     # Agent Loop Safety
     max_steps: int = 3
+    agent_internal_secret: str = "dev-internal-agent-secret-change-me"
 
     # Spring Boot BackEnd (Read-only from Agent!)
     backend_base_url: str = "http://localhost:8080"

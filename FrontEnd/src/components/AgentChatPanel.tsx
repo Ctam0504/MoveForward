@@ -19,7 +19,7 @@ interface AgentChatPanelProps {
 
 export function AgentChatPanel({ date, onTimetableChanged }: AgentChatPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [locationHint, setLocationHint] = useState("Hà Nội");
+  const [locationHint, setLocationHint] = useState("");
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatEntry[]>([]);
   const [decisions, setDecisions] = useState<Record<string, "confirm" | "reject">>({});

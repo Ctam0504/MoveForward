@@ -14,7 +14,8 @@ public class RestClientConfig {
     @Bean
     public RestClient agentRestClient(
             RestClient.Builder builder,
-            @Value("${app.agent.base-url}") String agentBaseUrl
+            @Value("${app.agent.base-url}") String agentBaseUrl,
+            @Value("${app.agent.internal-secret}") String internalSecret
     ) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(5));
@@ -22,6 +23,7 @@ public class RestClientConfig {
 
         return builder
                 .baseUrl(agentBaseUrl)
+                .defaultHeader("X-Agent-Secret", internalSecret)
                 .requestFactory(requestFactory)
                 .build();
     }

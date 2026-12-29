@@ -19,6 +19,20 @@ from tools.registry import TOOL_DEFINITIONS, dispatch_tool, summarize_tool_resul
 
 logger = logging.getLogger(__name__)
 _TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+_EXTERNAL_HTTP_ERROR_MARKERS = (
+    "400 bad request",
+    "401 unauthorized",
+    "403 forbidden",
+    "404 not found",
+    "429 too many requests",
+    "500 internal server error",
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway timeout",
+    "httpstatuserror",
+    "client error",
+    "server error",
+)
 
 
 class OllamaServiceError(RuntimeError):
@@ -65,6 +79,38 @@ def _extract_text_tool_calls(content: str) -> list[dict[str, Any]]:
     return parsed_calls
 
 
+def _is_external_api_error(error_text: str | None) -> bool:
+    if not error_text:
+        return False
+    lowered = error_text.lower()
+    return any(marker in lowered for marker in _EXTERNAL_HTTP_ERROR_MARKERS)
+
+
+def _infer_location_hint(
+    request: ChatRequest,
+    collector: ProposalCollector,
+    traces: list[ToolTrace],
+    active_date: str,
+) -> str:
+    """Resolve location_hint from request, prior tool traces, or events on active_date."""
+    if request.location_hint and request.location_hint.strip():
+        return request.location_hint.strip()
+
+    for trace in reversed(traces):
+        if trace.tool_name == "get_hourly_weather":
+            hint = str((trace.arguments or {}).get("location_hint") or "").strip()
+            if hint:
+                return hint
+
+    for ev in collector.known_events.values():
+        loc = (getattr(ev, "location", None) or "").strip()
+        start = str(getattr(ev, "start_time", "") or "")
+        if loc and start.startswith(active_date):
+            return loc
+
+    return ""
+
+
 async def _call_ollama_chat(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
@@ -99,6 +145,7 @@ async def _execute_tool_call(
     collector: ProposalCollector,
     traces: list[ToolTrace],
     executed_tools: set[str],
+    failed_external_tools: set[str],
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     error_text: str | None = None
@@ -111,11 +158,15 @@ async def _execute_tool_call(
         )
         if isinstance(result, dict) and result.get("error"):
             error_text = str(result["error"])
+            if _is_external_api_error(error_text):
+                failed_external_tools.add(tool_name)
         else:
             executed_tools.add(tool_name)
     except Exception as exc:
-        result = {"error": str(exc)}
         error_text = str(exc)
+        result = {"error": error_text}
+        if _is_external_api_error(error_text):
+            failed_external_tools.add(tool_name)
 
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
     traces.append(
@@ -151,6 +202,7 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
 
     traces: list[ToolTrace] = []
     executed_tools: set[str] = set()
+    failed_external_tools: set[str] = set()
     final_reply = ""
 
     for step in range(1, settings.max_steps + 1):
@@ -162,10 +214,14 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
 
         if not tool_calls:
             candidate_reply = (assistant_msg.get("content") or "").strip()
-            missing = missing_required_tools(request.message, executed_tools)
+            raw_missing = missing_required_tools(request.message, executed_tools)
+            # Do not re-trigger tools that already failed with external HTTP/API errors.
+            missing = [t for t in raw_missing if t not in failed_external_tools]
             hallucinated = is_hallucinated_response(candidate_reply, executed_tools)
 
-            if (missing and (step < settings.max_steps or not executed_tools)) or hallucinated:
+            if (missing and (step < settings.max_steps or not executed_tools)) or (
+                hallucinated and not failed_external_tools
+            ):
                 target_missing = missing or ["get_timetable"]
                 logger.warning(
                     "Guardrail caught ungrounded reply at step %s (missing=%s)",
@@ -184,12 +240,17 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
 
                 # Final guardrail fallback: deterministically run missing read tools so answer is 100% grounded.
                 active_date = request.date or datetime.now().strftime("%Y-%m-%d")
+                resolved_location = _infer_location_hint(request, collector, traces, active_date)
                 for tool_name in target_missing:
+                    if tool_name in failed_external_tools:
+                        continue
                     args: dict[str, Any] = {"date": active_date}
-                    if tool_name == "get_hourly_weather" and request.location_hint:
-                        args["location_hint"] = request.location_hint
+                    if tool_name == "get_hourly_weather":
+                        if not resolved_location:
+                            continue
+                        args["location_hint"] = resolved_location
                     if tool_name == "search_places":
-                        args = {"query": request.message, "location_hint": request.location_hint or ""}
+                        args = {"query": request.message, "location_hint": resolved_location}
                     result = await _execute_tool_call(
                         step=step,
                         tool_name=tool_name,
@@ -198,6 +259,7 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
                         collector=collector,
                         traces=traces,
                         executed_tools=executed_tools,
+                        failed_external_tools=failed_external_tools,
                     )
                     messages.append(
                         {
@@ -230,6 +292,7 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
                 collector=collector,
                 traces=traces,
                 executed_tools=executed_tools,
+                failed_external_tools=failed_external_tools,
             )
             messages.append(
                 {

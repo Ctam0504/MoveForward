@@ -1,7 +1,7 @@
 import re
 
 _TIMETABLE_PATTERN = re.compile(
-    r"(lịch|hẹn|sự kiện|thời gian biểu|hôm nay|ngày mai|chiều nay|tối nay|sáng nay|"
+    r"(lịch|hẹn|sự kiện|thời gian biểu"
     r"mấy giờ|\b\d{1,2}\s*(?:h|giờ)\b|đổi lịch|thêm lịch|xóa lịch|tạo lịch|dời lịch|hủy)",
     re.IGNORECASE,
 )

@@ -1,6 +1,7 @@
+import hmac
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -28,6 +29,19 @@ app.add_middleware(
 )
 
 
+def verify_internal_secret(
+    x_agent_secret: str | None = Header(default=None, alias="X-Agent-Secret"),
+) -> None:
+    expected = settings.agent_internal_secret
+    if not expected:
+        return
+    if not x_agent_secret or not hmac.compare_digest(x_agent_secret, expected):
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: missing or invalid X-Agent-Secret",
+        )
+
+
 @app.get("/", include_in_schema=False)
 async def chat_ui() -> FileResponse:
     return FileResponse(CHAT_UI_PATH)
@@ -43,7 +57,7 @@ async def health_check() -> dict[str, str | int]:
     }
 
 
-@app.get("/tools")
+@app.get("/tools", dependencies=[Depends(verify_internal_secret)])
 async def list_tools() -> dict[str, object]:
     return {
         "count": len(TOOL_DEFINITIONS),
@@ -51,8 +65,8 @@ async def list_tools() -> dict[str, object]:
     }
 
 
-@app.post("/chat", response_model=ChatResponse)
-@app.post("/api/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(verify_internal_secret)])
+@app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(verify_internal_secret)])
 async def chat_endpoint(request: ChatRequest) -> ChatResponse:
     try:
         return await run_agent_turn(request)
