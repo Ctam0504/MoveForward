@@ -16,8 +16,15 @@ class Settings(BaseSettings):
     port: int = 8000
     cors_origins: str = "*"
 
-    # LLM (Ollama)
+    # Unified LLM (OpenAI-compatible / OpenRouter preferred)
+    llm_provider: str = ""  # e.g. "openai_compatible" or "ollama"
+    llm_base_url: str = ""  # e.g. "https://openrouter.ai/api/v1"
+    llm_api_key: str = ""
+    llm_model: str = ""  # e.g. "openrouter/free"
+
+    # LLM (Ollama fallback)
     ollama_base_url: str = "http://localhost:11434"
+    ollama_api_key: str = ""
     ollama_model: str = "qwen2.5:7b"
     ollama_timeout_seconds: float = 120.0
     ollama_temperature: float = 0.2

@@ -36,7 +36,7 @@ _EXTERNAL_HTTP_ERROR_MARKERS = (
 
 
 class OllamaServiceError(RuntimeError):
-    """Raised when Ollama cannot be reached or returns an invalid response."""
+    """Raised when LLM/Ollama cannot be reached or returns an invalid response."""
 
 
 def _parse_arguments(raw_args: Any) -> dict[str, Any]:
@@ -52,7 +52,7 @@ def _parse_arguments(raw_args: Any) -> dict[str, Any]:
 
 
 def _extract_text_tool_calls(content: str) -> list[dict[str, Any]]:
-    """Fallback parser when qwen2.5 emits <tool_call>{...}</tool_call> or raw tool JSON in content."""
+    """Fallback parser when model emits <tool_call>{...}</tool_call> or raw tool JSON in content."""
     if not content:
         return []
     candidates = _TOOL_CALL_TAG_RE.findall(content)
@@ -62,7 +62,7 @@ def _extract_text_tool_calls(content: str) -> list[dict[str, Any]]:
             candidates = [stripped]
 
     parsed_calls: list[dict[str, Any]] = []
-    for raw in candidates:
+    for idx, raw in enumerate(candidates):
         try:
             obj = json.loads(raw)
         except json.JSONDecodeError:
@@ -70,10 +70,11 @@ def _extract_text_tool_calls(content: str) -> list[dict[str, Any]]:
         if isinstance(obj, dict) and isinstance(obj.get("name"), str):
             parsed_calls.append(
                 {
+                    "id": obj.get("id") or f"call_text_{idx}",
                     "function": {
                         "name": obj["name"],
                         "arguments": obj.get("arguments") or {},
-                    }
+                    },
                 }
             )
     return parsed_calls
@@ -111,30 +112,115 @@ def _infer_location_hint(
     return ""
 
 
-async def _call_ollama_chat(
+def _use_openai_compatible(settings: Any) -> bool:
+    provider = (getattr(settings, "llm_provider", "") or "").strip().lower()
+    llm_base = (getattr(settings, "llm_base_url", "") or "").strip().lower()
+    ollama_base = (getattr(settings, "ollama_base_url", "") or "").strip().lower()
+    if provider == "ollama":
+        return False
+    return (
+        provider in {"openai_compatible", "openrouter"}
+        or "openrouter.ai" in llm_base
+        or "openrouter.ai" in ollama_base
+        or bool(getattr(settings, "llm_api_key", "").strip())
+    )
+
+
+async def _call_llm_chat(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
 ) -> dict[str, Any]:
     settings = get_settings()
-    url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
-    payload: dict[str, Any] = {
-        "model": settings.ollama_model,
-        "messages": messages,
-        "stream": False,
-        "options": {"temperature": settings.ollama_temperature},
-    }
-    if tools:
-        payload["tools"] = tools
+    use_oai = _use_openai_compatible(settings)
 
-    try:
-        async with httpx.AsyncClient(timeout=settings.ollama_timeout_seconds) as client:
-            resp = await client.post(url, json=payload)
+    async with httpx.AsyncClient(timeout=settings.ollama_timeout_seconds) as client:
+        if use_oai:
+            raw_base = (
+                settings.llm_base_url.strip()
+                or (
+                    settings.ollama_base_url.strip()
+                    if "openrouter.ai" in settings.ollama_base_url.lower()
+                    else "https://openrouter.ai/api/v1"
+                )
+            ).rstrip("/")
+            if raw_base.endswith("/api/v1"):
+                raw_base = raw_base[:-7] + "/v1"
+            url = f"{raw_base}/chat/completions"
+
+            api_key = (settings.llm_api_key or settings.ollama_api_key or "").strip()
+            model = (settings.llm_model or settings.ollama_model or "openrouter/free").strip()
+
+            headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://move-forward-beta.vercel.app/",
+                "X-OpenRouter-Title": "MoveForward",
+            }
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+
+            payload: dict[str, Any] = {
+                "model": model,
+                "messages": messages,
+                "temperature": settings.ollama_temperature,
+            }
+            if tools:
+                payload["tools"] = tools
+
+            try:
+                resp = await client.post(url, headers=headers, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+            except httpx.HTTPError as exc:
+                raise OllamaServiceError(
+                    f"Không thể kết nối tới LLM ({url}, model={model}): {exc}"
+                ) from exc
+
+            choice = ((data.get("choices") or [{}])[0]) or {}
+            msg = choice.get("message") or {}
+            norm_calls: list[dict[str, Any]] = []
+            for idx, tc in enumerate(msg.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                norm_calls.append(
+                    {
+                        "id": tc.get("id") or f"call_{idx}",
+                        "type": "function",
+                        "function": {
+                            "name": fn.get("name", ""),
+                            "arguments": fn.get("arguments") or "{}",
+                        },
+                    }
+                )
+            return {
+                "message": {
+                    "role": "assistant",
+                    "content": msg.get("content") or "",
+                    "tool_calls": norm_calls,
+                }
+            }
+
+        url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
+        headers = {}
+        ollama_key = (settings.ollama_api_key or "").strip()
+        if ollama_key:
+            headers["Authorization"] = f"Bearer {ollama_key}"
+
+        payload = {
+            "model": settings.ollama_model,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": settings.ollama_temperature},
+        }
+        if tools:
+            payload["tools"] = tools
+
+        try:
+            resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             return resp.json()
-    except httpx.HTTPError as exc:
-        raise OllamaServiceError(
-            f"Không thể kết nối tới Ollama ({settings.ollama_base_url}, model={settings.ollama_model}): {exc}"
-        ) from exc
+        except httpx.HTTPError as exc:
+            raise OllamaServiceError(
+                f"Không thể kết nối tới Ollama ({settings.ollama_base_url}, model={settings.ollama_model}): {exc}"
+            ) from exc
 
 
 async def _execute_tool_call(
@@ -184,6 +270,7 @@ async def _execute_tool_call(
 
 async def run_agent_turn(request: ChatRequest) -> ChatResponse:
     settings = get_settings()
+    use_oai = _use_openai_compatible(settings)
     collector = ProposalCollector()
 
     if request.timetable_context:
@@ -206,7 +293,7 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
     final_reply = ""
 
     for step in range(1, settings.max_steps + 1):
-        data = await _call_ollama_chat(messages=messages, tools=TOOL_DEFINITIONS)
+        data = await _call_llm_chat(messages=messages, tools=TOOL_DEFINITIONS)
         assistant_msg = data.get("message") or {}
         tool_calls = assistant_msg.get("tool_calls") or _extract_text_tool_calls(
             assistant_msg.get("content") or ""
@@ -215,7 +302,6 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
         if not tool_calls:
             candidate_reply = (assistant_msg.get("content") or "").strip()
             raw_missing = missing_required_tools(request.message, executed_tools)
-            # Do not re-trigger tools that already failed with external HTTP/API errors.
             missing = [t for t in raw_missing if t not in failed_external_tools]
             hallucinated = is_hallucinated_response(candidate_reply, executed_tools)
 
@@ -238,7 +324,6 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
                     )
                     continue
 
-                # Final guardrail fallback: deterministically run missing read tools so answer is 100% grounded.
                 active_date = request.date or datetime.now().strftime("%Y-%m-%d")
                 resolved_location = _infer_location_hint(request, collector, traces, active_date)
                 for tool_name in target_missing:
@@ -272,15 +357,14 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
             final_reply = candidate_reply
             break
 
-        messages.append(
-            {
-                "role": "assistant",
-                "content": assistant_msg.get("content") or "",
-                "tool_calls": tool_calls,
-            }
-        )
+        assistant_entry: dict[str, Any] = {
+            "role": "assistant",
+            "content": assistant_msg.get("content") or "",
+            "tool_calls": tool_calls,
+        }
+        messages.append(assistant_entry)
 
-        for tc in tool_calls:
+        for idx, tc in enumerate(tool_calls):
             fn = tc.get("function") or {}
             tool_name = fn.get("name", "")
             arguments = _parse_arguments(fn.get("arguments"))
@@ -294,15 +378,16 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
                 executed_tools=executed_tools,
                 failed_external_tools=failed_external_tools,
             )
-            messages.append(
-                {
-                    "role": "tool",
-                    "content": json.dumps(result, ensure_ascii=False),
-                }
-            )
+            tool_msg: dict[str, Any] = {
+                "role": "tool",
+                "content": json.dumps(result, ensure_ascii=False),
+            }
+            if use_oai:
+                tool_msg["tool_call_id"] = tc.get("id") or f"call_{step}_{idx}"
+            messages.append(tool_msg)
 
     if not final_reply:
-        data = await _call_ollama_chat(messages=messages, tools=None)
+        data = await _call_llm_chat(messages=messages, tools=None)
         assistant_msg = data.get("message") or {}
         final_reply = (assistant_msg.get("content") or "").strip()
 
