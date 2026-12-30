@@ -5,7 +5,7 @@ def build_system_prompt(
     current_date: str | None = None,
     location_hint: str | None = None,
 ) -> str:
-    today = current_date or datetime.now().strftime("%Y-%m-%d")
+    today = datetime.now().strftime("%Y-%m-%d")
     location_line = (
         f"- Khu vực ngữ cảnh hiện tại: {location_hint}."
         if location_hint
