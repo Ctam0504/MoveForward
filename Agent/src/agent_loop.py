@@ -143,8 +143,6 @@ async def _call_llm_chat(
                     else "https://openrouter.ai/api/v1"
                 )
             ).rstrip("/")
-            if raw_base.endswith("/api/v1"):
-                raw_base = raw_base[:-7] + "/v1"
             url = f"{raw_base}/chat/completions"
 
             api_key = (settings.llm_api_key or settings.ollama_api_key or "").strip()
