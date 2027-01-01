@@ -36,7 +36,7 @@ public class TimetableEvent {
     @Column(name = "is_outdoor", nullable = false)
     private boolean outdoor = false;
 
-    @Column(name = "reminded_before_1h", nullable = false)
+    @Column(name = "reminded_before_1h", nullable = false, columnDefinition = "boolean not null default false")
     private boolean remindedBefore1h = false;
 
     @Column(name = "created_at", nullable = false, updatable = false)
