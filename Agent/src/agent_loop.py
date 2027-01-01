@@ -4,6 +4,7 @@ import re
 import time
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 import httpx
 
 from src.config import get_settings
@@ -12,7 +13,7 @@ from src.guardrail import (
     is_hallucinated_response,
     missing_required_tools,
 )
-from src.prompt import build_system_prompt
+from src.prompt import build_system_prompt, get_today_date
 from src.schemas import ChatRequest, ChatResponse, ToolTrace
 from tools.propose import ProposalCollector
 from tools.registry import TOOL_DEFINITIONS, dispatch_tool, summarize_tool_result
@@ -322,7 +323,7 @@ async def run_agent_turn(request: ChatRequest) -> ChatResponse:
                     )
                     continue
 
-                active_date = request.date or datetime.now().strftime("%Y-%m-%d")
+                active_date = request.date or get_today_date()
                 resolved_location = _infer_location_hint(request, collector, traces, active_date)
                 for tool_name in target_missing:
                     if tool_name in failed_external_tools:

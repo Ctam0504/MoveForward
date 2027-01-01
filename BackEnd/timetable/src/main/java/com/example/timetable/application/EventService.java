@@ -62,6 +62,9 @@ public class EventService {
         validateTimeRange(req.startTime(), req.endTime());
         ensureNoOverlap(userId, req.startTime(), req.endTime(), eventId);
 
+        if (!req.startTime().equals(event.getStartTime())) {
+            event.setRemindedBefore1h(false);
+        }
         applyFields(event, req);
         return EventDtos.EventResponse.from(eventRepository.save(event));
     }

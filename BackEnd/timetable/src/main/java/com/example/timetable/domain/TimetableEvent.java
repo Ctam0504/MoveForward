@@ -36,6 +36,9 @@ public class TimetableEvent {
     @Column(name = "is_outdoor", nullable = false)
     private boolean outdoor = false;
 
+    @Column(name = "reminded_before_1h", nullable = false)
+    private boolean remindedBefore1h = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -108,6 +111,14 @@ public class TimetableEvent {
 
     public void setOutdoor(boolean outdoor) {
         this.outdoor = outdoor;
+    }
+
+    public boolean isRemindedBefore1h() {
+        return remindedBefore1h;
+    }
+
+    public void setRemindedBefore1h(boolean remindedBefore1h) {
+        this.remindedBefore1h = remindedBefore1h;
     }
 
     public Instant getCreatedAt() {

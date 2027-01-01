@@ -150,7 +150,7 @@ def test_chat_loop_with_mocked_ollama() -> None:
     }
 
     with patch(
-        "src.agent_loop._call_ollama_chat",
+        "src.agent_loop._call_llm_chat",
         new=AsyncMock(side_effect=[step1_response, step2_response, step3_response]),
     ):
         resp = client.post(
@@ -209,7 +209,7 @@ def test_hallucinated_json_triggers_real_tool_call() -> None:
     }
 
     with patch(
-        "src.agent_loop._call_ollama_chat",
+        "src.agent_loop._call_llm_chat",
         new=AsyncMock(side_effect=[fake_step1, real_step2, final_step3]),
     ):
         resp = client.post(
@@ -246,7 +246,7 @@ def test_guardrail_recovers_with_real_tool_if_model_never_calls_tool() -> None:
     }
 
     with patch(
-        "src.agent_loop._call_ollama_chat",
+        "src.agent_loop._call_llm_chat",
         new=AsyncMock(side_effect=[plain_fake, plain_fake, plain_fake, grounded_final]),
     ):
         resp = client.post(

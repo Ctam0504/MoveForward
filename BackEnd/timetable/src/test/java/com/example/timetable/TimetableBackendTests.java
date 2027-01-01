@@ -1,5 +1,7 @@
 package com.example.timetable;
 
+import com.example.timetable.notification.EmailNotificationService;
+import com.example.timetable.notification.EventReminderScheduler;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -8,9 +10,17 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -24,6 +34,12 @@ class TimetableBackendTests {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private EventReminderScheduler reminderScheduler;
+
+    @MockitoBean
+    private EmailNotificationService emailNotificationService;
 
     @Test
     void fullRestFlowAndOverlapAndAgentConfirm() throws Exception {
@@ -126,5 +142,26 @@ class TimetableBackendTests {
         mockMvc.perform(get("/api/shared/" + shareToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].location").value("Phòng gym"));
+
+        // 7. Create an event 40 minutes from now and verify 1-hour-before email scheduler triggers
+        when(emailNotificationService.sendOneHourEventReminder(any(), any())).thenReturn(true);
+        LocalDateTime soonStart = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(40).withNano(0);
+        LocalDateTime soonEnd = soonStart.plusHours(1);
+        mockMvc.perform(post("/api/events")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Họp gấp",
+                                  "start_time": "%s",
+                                  "end_time": "%s",
+                                  "location": "Zoom",
+                                  "is_outdoor": false
+                                }
+                                """.formatted(soonStart, soonEnd)))
+                .andExpect(status().isCreated());
+
+        reminderScheduler.dispatchOneHourReminders();
+        verify(emailNotificationService, atLeastOnce()).sendOneHourEventReminder(any(), any());
     }
 }

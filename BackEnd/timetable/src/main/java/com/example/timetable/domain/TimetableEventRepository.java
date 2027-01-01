@@ -35,4 +35,16 @@ public interface TimetableEventRepository extends JpaRepository<TimetableEvent, 
             @Param("endTime") LocalDateTime endTime,
             @Param("excludeId") UUID excludeId
     );
+
+    @Query("""
+            SELECT e FROM TimetableEvent e
+            WHERE e.remindedBefore1h = false
+              AND e.startTime > :now
+              AND e.startTime <= :oneHourLater
+            ORDER BY e.startTime ASC
+            """)
+    List<TimetableEvent> findEventsDueForOneHourReminder(
+            @Param("now") LocalDateTime now,
+            @Param("oneHourLater") LocalDateTime oneHourLater
+    );
 }

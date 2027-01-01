@@ -1,20 +1,33 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+_VN_TZ = timezone(timedelta(hours=7))
+
+
+def get_today_date() -> str:
+    return datetime.now(_VN_TZ).strftime("%Y-%m-%d")
 
 
 def build_system_prompt(
     current_date: str | None = None,
     location_hint: str | None = None,
 ) -> str:
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = get_today_date()
+    viewing_line = (
+        f"- Ngày người dùng đang mở trên lịch: {current_date}."
+        if current_date and current_date != today
+        else ""
+    )
     location_line = (
         f"- Khu vực ngữ cảnh hiện tại: {location_hint}."
         if location_hint
         else "- Chưa có địa điểm mặc định: hãy dựa vào địa điểm người dùng nêu hoặc từ sự kiện trong lịch; nếu vẫn thiếu thì hỏi lại ngắn gọn."
     )
 
+    extra_context = "\n".join(line for line in (viewing_line, location_line) if line)
+
     return f"""Bạn là Trợ lý Thời gian biểu thông minh (Smart Timetable Assistant).
-Hôm nay là ngày: {today}.
-{location_line}
+Hôm nay (ngày hiện tại cố định) là: {today}.
+{extra_context}
 
 ## Nguyên tắc bắt buộc
 1. Chỉ thực hiện nhiệm vụ hỗ trợ quản lý thời gian biểu cá nhân bằng các tool được cấp.

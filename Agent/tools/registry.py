@@ -1,5 +1,6 @@
 from typing import Any
 
+from src.prompt import get_today_date
 from src.schemas import ChatRequest
 from tools.places import search_places
 from tools.propose import ProposalCollector
@@ -199,7 +200,7 @@ async def dispatch_tool(
 ) -> dict[str, Any]:
     if tool_name == "get_timetable":
         result = await get_timetable(
-            date=arguments.get("date") or request.date or "",
+            date=arguments.get("date") or request.date or get_today_date(),
             start_hour=arguments.get("start_hour"),
             end_hour=arguments.get("end_hour"),
             timetable_context=request.timetable_context,
@@ -208,7 +209,7 @@ async def dispatch_tool(
         )
     elif tool_name == "get_hourly_weather":
         result = await get_hourly_weather(
-            date=arguments.get("date") or request.date or "",
+            date=arguments.get("date") or request.date or get_today_date(),
             location_hint=arguments.get("location_hint") or request.location_hint,
             start_hour=arguments.get("start_hour"),
             end_hour=arguments.get("end_hour"),

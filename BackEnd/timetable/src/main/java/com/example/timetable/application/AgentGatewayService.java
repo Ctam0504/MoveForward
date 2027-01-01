@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,7 +30,9 @@ public class AgentGatewayService {
     }
 
     public AgentDtos.AgentChatResponse chatWithAgent(UUID userId, AgentDtos.AgentChatRequest request) {
-        LocalDate targetDate = request.date() != null ? request.date() : LocalDate.now();
+        LocalDate targetDate = request.date() != null
+                ? request.date()
+                : LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
         // Forward all user events so the Agent's get_timetable(date=...) can inspect any date the user asks about.
         List<EventDtos.EventResponse> events = eventService.listEvents(userId, null);
 
